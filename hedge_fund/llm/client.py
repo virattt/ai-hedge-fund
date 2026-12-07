@@ -280,6 +280,15 @@ def make_llm(
             model=model, api_key=api_key, timeout=timeout, max_retries=1,
             base_url=(os.getenv("MOONSHOT_BASE_URL")
                       or "https://api.moonshot.ai/v1"))
+    elif provider == "Eden AI":
+        # A gateway in front of many vendors, on the OpenAI wire format, so one
+        # key reaches models no other entry here covers. EDENAI_BASE_URL points
+        # at the EU host for teams that need inference to stay in Europe.
+        from langchain_openai import ChatOpenAI
+        chat = ChatOpenAI(
+            model=model, api_key=api_key, timeout=timeout, max_retries=1,
+            base_url=(os.getenv("EDENAI_BASE_URL")
+                      or "https://api.edenai.run/v3"))
     else:  # pragma: no cover - SUPPORTED_PROVIDERS is checked above
         raise ValueError(f"Unhandled provider {provider}")
 
