@@ -43,5 +43,15 @@
     "display_name": "Gemini 3.8 Flash",
     "model_name": "gemini-3.8-flash",
     "provider": "Google"
+  },
+  {
+    "display_name": "GPT-5.5",
+    "model_name": "gpt-5.5",
+    "provider": "Eden AI"
+  },
+  {
+    "display_name": "Mistral Large",
+    "model_name": "mistral-large-latest",
+    "provider": "Eden AI"
   }
 ]

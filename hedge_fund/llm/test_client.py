@@ -98,6 +98,14 @@ def test_kimi_accepts_moonshot_key(monkeypatch):
     assert make_llm(_BY_PROVIDER["Kimi"]).model == _BY_PROVIDER["Kimi"]
 
 
+def test_edenai_base_url_is_overridable(monkeypatch, keyed):
+    """The gateway has a second host for EU-only inference, and the client has
+    to follow it, otherwise the setting is advice rather than a switch."""
+    monkeypatch.setenv("EDENAI_BASE_URL", "https://api.eu.edenai.run/v3")
+    llm = make_llm(_BY_PROVIDER["Eden AI"])
+    assert str(llm._chat.openai_api_base) == "https://api.eu.edenai.run/v3"
+
+
 def test_provider_for_reads_the_registry():
     assert provider_for("claude-opus-5-5") == "Anthropic"
     assert provider_for("claude-fable-5-2") == "Anthropic"
