@@ -115,7 +115,7 @@ Data (point-in-time) → Alpha models → Portfolio → Risk → Execution → L
 
 | Module | What | Status |
 |--------|------|--------|
-| `data/` | `DataClient` protocol, Financial Datasets client, disk cache | ✅ |
+| `data/` | `DataClient` protocol, Financial Datasets client, disk cache, an OpenBB-backed alternative (`openbb_client.py`; `pip install openbb openbb-equity openbb-yfinance` — see its module docstring for what's free and what's point-in-time-degraded) | ✅ |
 | `signals/` | `AlphaModel` interface, PEAD, `LLMAgent` + 5 investor personas | ✅ |
 | `llm/` | LLM provider protocol, Anthropic client, prompt cache | ✅ |
 | `features/` | Point-in-time fundamentals snapshot (more features planned) | ◐ |
