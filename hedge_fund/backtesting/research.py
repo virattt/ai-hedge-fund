@@ -8,6 +8,7 @@ are disposable research artifacts, never inputs to a run.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -16,10 +17,25 @@ from hedge_fund.backtesting.fund import FundBacktestResult
 
 
 def save_result(result: FundBacktestResult) -> Path:
-    """Write *result* where the mandate picker's history will find it."""
+    """Write *result* where the mandate picker's history will find it.
+
+    Two saves within one second keep separate receipts: "x" creation never
+    overwrites, so a taken name gets a numeric suffix and the loop retries.
+    """
     paths.RESEARCH_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = paths.RESEARCH_DIR / f"{result.fund}-{result.start}-{result.end}-{stamp}.json"
+    stem = f"{result.fund}-{result.start}-{result.end}-{stamp}"
+    for suffix in range(100):
+        path = paths.RESEARCH_DIR / f"{stem}{'' if suffix == 0 else f'-{suffix}'}.json"
+        try:
+            with path.open("x") as fh:
+                fh.write(result.model_dump_json(indent=2))
+        except FileExistsError:
+            continue
+        return path
+    # Pathological burst in one second: fall back to a unique name rather
+    # than silently overwriting an earlier receipt.
+    path = paths.RESEARCH_DIR / f"{stem}-{uuid.uuid4().hex}.json"
     path.write_text(result.model_dump_json(indent=2))
     return path
 
