@@ -105,3 +105,22 @@ def test_load_raises_with_no_cache_and_no_fetch(tmp_path):
 
     with pytest.raises(ConnectionError):
         load_breakpoints(tmp_path / "missing.csv", fetch=fetch)
+
+
+def test_load_keeps_a_stale_cache_when_the_download_cannot_be_parsed(tmp_path):
+    path = tmp_path / "ME_Breakpoints.csv"
+    path.write_text(SAMPLE)
+    old = time.time() - 40 * 86400
+    os.utime(path, (old, old))
+
+    table = load_breakpoints(path, fetch=lambda: "header only")
+
+    assert table.latest_month == "202407"
+    assert path.read_text() == SAMPLE
+
+
+def test_load_does_not_cache_a_malformed_first_download(tmp_path):
+    path = tmp_path / "ME_Breakpoints.csv"
+    with pytest.raises(ValueError):
+        load_breakpoints(path, fetch=lambda: SAMPLE.replace("100.00", "n/a"))
+    assert not path.exists()
