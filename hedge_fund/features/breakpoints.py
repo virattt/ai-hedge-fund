@@ -27,7 +27,7 @@ from typing import Callable
 
 import requests
 
-from hedge_fund.paths import CACHE_DIR
+from hedge_fund.paths import CACHE_DIR, write_atomic
 
 BREAKPOINTS_URL = (
     "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/ME_Breakpoints_CSV.zip"
@@ -122,12 +122,15 @@ def load_breakpoints(
     if not fresh:
         try:
             text = fetch()
+            # A successful download may still contain an unusable table.
+            table = MEBreakpoints.parse(text)
         except Exception:
             if not path.exists():
                 raise
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            write_atomic(path, text)
+            return table
     return MEBreakpoints.parse(path.read_text())
 
 
