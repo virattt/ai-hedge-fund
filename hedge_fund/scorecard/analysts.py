@@ -36,6 +36,7 @@ horizon its model declares today.
 from __future__ import annotations
 
 from math import sqrt
+from statistics import mean, stdev
 
 import numpy as np
 
@@ -123,8 +124,9 @@ def _score(
         ic = _spearman(np.array([v for v, _ in pairs]), np.array([f for _, f in pairs]))
         if ic is not None:
             ics.append(ic)
-    ic_mean = float(np.mean(ics)) if ics else None
-    ic_std = float(np.std(ics, ddof=1)) if len(ics) >= 2 else None
+    # A rounded mean can give identical ICs a tiny spread and a huge t-stat.
+    ic_mean = mean(ics) if ics else None
+    ic_std = stdev(ics) if len(ics) >= 2 else None
     ic_t_stat = ic_mean / ic_std * sqrt(len(ics)) if ic_std else None
 
     return AnalystScore(
