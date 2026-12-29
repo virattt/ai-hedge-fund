@@ -29,15 +29,15 @@ EXACT = {"AAA": 0.9, "BBB": 0.5, "CCC": 0.2, "DDD": -0.5}        # ranks the nam
 SWAPPED = {"AAA": 0.9, "BBB": 0.2, "CCC": 0.5, "DDD": -0.5}      # one adjacent swap: Spearman 0.8
 
 
-def _ledger(n_sessions: int):
-    """Every session decides and executes. Buffett's IC alternates 1 and 0.8,
+def _ledger(n_sessions: int, *, alternate: bool = True):
+    """Every session decides and executes. Buffett's IC alternates 1 and 0.8 by default,
     Munger's the mirror; the value sleeve's period return alternates 2% and
     1% (half, then a quarter, of equity in AAA). Momo never executes."""
     records = []
     prices = {t: 100.0 for t in TICKERS}
     for i in range(n_sessions):
         day = (_date(2024, 6, 3) + timedelta(days=i)).isoformat()
-        views = EXACT if i % 2 == 0 else SWAPPED
+        views = EXACT if alternate and i % 2 == 0 else SWAPPED
         decision = _decision(day, dict(prices), {
             "value": _signals("buffett", views) + _signals("munger", {t: -v for t, v in views.items()}),
             "momo": _signals("buffett", views),
@@ -66,6 +66,19 @@ def test_enough_evidence_moves_every_weight_the_scorecard_grades():
     munger = allocation.models["value"]["munger"]
     assert (munger.n, munger.weight) == (20, 0.25)                             # the mirror: the floor
     assert munger.t_stat == pytest.approx(-buffett.t_stat)
+
+
+def test_constant_ic_keeps_the_mandate_even_with_enough_evidence():
+    records = _ledger(21, alternate=False)   # 20 identical ICs of 0.8 and -0.8
+    allocation = allocate(SPEC, records, "2024-06-24")
+    analysts = score(records).analysts
+    assert {a.name: a.n_dates for a in analysts} == {"buffett": 20, "munger": 20}
+    for analyst in analysts:
+        assert abs(analyst.ic_mean) == pytest.approx(0.8)
+        assert analyst.ic_std == 0.0
+        assert analyst.ic_t_stat is None
+        model = allocation.models["value"][analyst.name]
+        assert model.weight == model.mandate
 
 
 def test_one_short_of_the_evidence_keeps_the_mandate():
