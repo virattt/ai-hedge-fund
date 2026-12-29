@@ -82,8 +82,33 @@ poetry run aihf paper resume alpha
 poetry run pytest hedge_fund/
 ```
 
-All API responses cache to disk (`~/.hedge-fund/cache/`), so reruns are fast,
+The fund caches API responses to disk (`~/.hedge-fund/cache/`), so reruns are fast,
 free, and work offline once warmed.
+
+### Corporate crypto holdings (optional)
+
+To check a US issuer's latest disclosed position, set `SOSO_API_KEY` in your
+shell with a key from [SoSoValue Develop](https://sosovalue.com/developer).
+Run this from the repo root. Each call uses one uncached
+[treasury request](https://sosovalue.com/developer/docs/reference/v3-treasury).
+
+```bash
+poetry run python - <<'PY'
+from hedge_fund.data.sosovalue import get_treasury_snapshot
+
+position = get_treasury_snapshot("MSTR")
+if position is None:
+    print("No treasury disclosure available")
+else:
+    print(position.coin_hold_num, position.coin_symbol)
+    print("Updated", position.data_update_time, "Source", position.source_link)
+PY
+```
+
+A missing disclosure tells you nothing about the amount held. Request failures
+raise `TreasuryError`. The update time cannot establish when a position first
+became public. Keep this snapshot out of historical signals and replay.
+The fund's default provider, backtests and paper sessions never call it.
 
 ### What lives where (`~/.hedge-fund/`)
 
