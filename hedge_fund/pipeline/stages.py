@@ -15,13 +15,13 @@ from datetime import timedelta
 from math import isfinite, log
 from statistics import stdev
 
-from hedge_fund.brokers.models import Fill, Liquidity, Order
+from hedge_fund.brokers.models import Fill, Liquidity, Order, Position
 from hedge_fund.brokers.protocol import Broker
 from hedge_fund.data.protocol import DataClient
 from hedge_fund.fund import Fund, FundSpec, normalize_universe
 from hedge_fund.models import Signal
 from hedge_fund.pipeline.clock import Clock, clock_for, execution_policy, PinnedQuotes
-from hedge_fund.pipeline.execution import build_orders
+from hedge_fund.pipeline.execution import build_orders, fit_adds_to_gross
 from hedge_fund.pipeline.models import (
     AllocationRecord,
     CycleRecord,
@@ -172,12 +172,8 @@ def execute_decision(
         max_shares = {t: int(spec.risk.max_adv_pct * name.adv) for t, name in liquid.items()}
     min_notional = spec.costs.min_trade_pct * equity_before
     orders = build_orders(targets, held, marks, equity_before, max_shares, min_notional, liquid)
-    projected = {t: p.shares for t, p in held.items()}
-    for order in orders:
-        projected[order.ticker] = projected.get(order.ticker, 0) + (
-            order.quantity if order.side == "buy" else -order.quantity
-        )
-    weights = {t: shares * marks[t] / equity_before for t, shares in projected.items()}
+    held_weights = {t: p.shares * marks[t] / equity_before for t, p in held.items()}
+    weights = _projected_weights(held, orders, marks, equity_before)
     liquidity_clamps: list[ClampEvent] = []
     if max_shares is not None:
         wanted = {o.ticker: o.quantity for o in build_orders(targets, held, marks, equity_before, min_notional=min_notional)}
@@ -188,10 +184,26 @@ def execute_decision(
                     limit="max_adv_pct", ticker=ticker,
                     before=targets.get(ticker, 0.0), after=weights.get(ticker, 0.0),
                 ))
+    # A trim the volume cap clipped can leave the book over a limit it was
+    # already over. That is the cap working a large order over days, not a
+    # bad order: such a name, or book, may stay over but never move further.
+    clipped = {c.ticker for c in liquidity_clamps}
+    max_gross = spec.risk.max_gross_exposure
+    gross = _gross(weights)
+    if clipped and gross > max_gross + WEIGHT_TOLERANCE:
+        fitted = fit_adds_to_gross(orders, held, marks, equity_before, max_gross)
+        if fitted != orders:
+            orders = fitted
+            weights = _projected_weights(held, orders, marks, equity_before)
+            liquidity_clamps.append(ClampEvent(limit="max_gross_exposure", before=gross, after=_gross(weights)))
+        max_gross = max(max_gross, _gross(held_weights))
     for ticker, weight in weights.items():
-        if not isfinite(weight) or abs(weight) > spec.risk.max_position_pct + WEIGHT_TOLERANCE:
+        cap = spec.risk.max_position_pct
+        if ticker in clipped:
+            cap = max(cap, abs(held_weights.get(ticker, 0.0)))
+        if not isfinite(weight) or abs(weight) > cap + WEIGHT_TOLERANCE:
             raise ValueError(f"{ticker}: projected position violates max_position_pct")
-    if sum(abs(w) for w in weights.values()) > spec.risk.max_gross_exposure + WEIGHT_TOLERANCE:
+    if _gross(weights) > max_gross + WEIGHT_TOLERANCE:
         raise ValueError("projected portfolio violates max_gross_exposure")
     fills: list[Fill] = [broker.place_order(order) for order in orders]
     positions = {t: p.shares for t, p in broker.positions().items()}
@@ -273,6 +285,22 @@ def history_days(spec: FundSpec) -> int:
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------
+
+def _projected_weights(
+    held: dict[str, Position], orders: list[Order], marks: dict[str, float], equity: float,
+) -> dict[str, float]:
+    """The book as fractions of *equity* once every order fills at its mark."""
+    shares = {t: p.shares for t, p in held.items()}
+    for order in orders:
+        shares[order.ticker] = shares.get(order.ticker, 0) + (
+            order.quantity if order.side == "buy" else -order.quantity
+        )
+    return {t: n * marks[t] / equity for t, n in shares.items()}
+
+
+def _gross(weights: dict[str, float]) -> float:
+    return sum(abs(w) for w in weights.values())
+
 
 def _mark_prices(
     tickers: list[str],
