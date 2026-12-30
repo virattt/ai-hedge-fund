@@ -7,6 +7,7 @@ from statistics import stdev
 
 import pytest
 
+from hedge_fund.brokers.models import Order
 from hedge_fund.brokers.sim import SimBroker
 from hedge_fund.data.models import Price
 from hedge_fund.fund.spec import Fund, FundSpec
@@ -584,6 +585,48 @@ def test_volume_cap_clips_the_order_and_records_the_clamp():
     liquidity = [c for c in record.clamps if c.limit == "max_adv_pct"]
     assert [(c.ticker, c.before, c.after) for c in liquidity] == [("AAPL", pytest.approx(0.25), pytest.approx(0.10))]
     assert record.final_weights["AAPL"] == pytest.approx(0.25)   # the decision is untouched; only the fill is capped
+
+
+def _capped_fund(views, max_position_pct=0.25):
+    spec = FundSpec(**{**_spec().model_dump(), "risk": {
+        "max_position_pct": max_position_pct, "max_gross_exposure": 1.0, "max_adv_pct": 0.05}})
+    return Fund(spec, models={"solo": [FakeAnalyst("a", views=views)]})
+
+
+def _holding(**shares):
+    """A $100k book already holding *shares*, bought at CLOSES."""
+    broker = SimBroker(cash=100_000.0)
+    for ticker, quantity in shares.items():
+        broker.place_order(Order(ticker=ticker, side="buy", quantity=quantity, price=CLOSES[ticker]))
+    return broker
+
+
+def test_a_volume_capped_trim_works_an_oversized_name_down_over_cycles():
+    """AAPL drifted to 40% against a 25% cap and only 50 shares a day can
+    trade: the first trim lands at 30%, still over, and must not raise."""
+    fund = _capped_fund({"AAPL": 1.0})
+    broker = _holding(AAPL=200)
+    data = VolumeDataClient(CLOSES, {"AAPL": [1_000] * 20})
+    first = _cycle(fund, "2024-06-03", broker, data, UNIVERSE)
+    assert first.positions == {"AAPL": 150}
+    assert [(c.limit, c.ticker, c.after) for c in first.clamps if c.limit == "max_adv_pct"] == [
+        ("max_adv_pct", "AAPL", pytest.approx(0.30))]
+    second = _cycle(fund, "2024-06-04", broker, data, UNIVERSE)
+    assert second.positions == {"AAPL": 125}   # 25%: the target, inside the cap
+
+
+def test_a_volume_capped_sale_shrinks_the_buy_it_was_meant_to_fund():
+    """Rotate 100% AAPL into MSFT when only 50 AAPL shares ($10k) can be
+    sold: MSFT gets the $10k that was freed, not the full $100k."""
+    fund = _capped_fund({"MSFT": 1.0}, max_position_pct=1.0)
+    broker = _holding(AAPL=500)
+    data = VolumeDataClient(CLOSES, {"AAPL": [1_000] * 20, "MSFT": [1_000_000] * 20})
+    record = _cycle(fund, "2024-06-03", broker, data, UNIVERSE)
+    assert record.positions == {"AAPL": 450, "MSFT": 25}
+    assert record.cash == pytest.approx(0.0)
+    [gross] = [c for c in record.clamps if c.limit == "max_gross_exposure"]
+    assert (gross.before, gross.after) == (pytest.approx(1.9), pytest.approx(1.0))
+    assert [c.ticker for c in record.clamps if c.limit == "max_adv_pct"] == ["AAPL"]   # MSFT was not volume-capped
 
 
 # ---------------------------------------------------------------------------
