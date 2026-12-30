@@ -72,3 +72,41 @@ def build_orders(
         (buys if delta > 0 else sells).append(order)
 
     return sells + buys
+
+
+def fit_adds_to_gross(
+    orders: list[Order],
+    positions: dict[str, Position],
+    marks: dict[str, float],
+    equity: float,
+    max_gross: float,
+) -> list[Order]:
+    """Shrink the adds so a volume-capped trim cannot push gross past *max_gross*.
+
+    `build_orders` sizes the adds as if every trim fills in full. When the
+    volume cap clips a trim, the exposure it leaves behind still uses up
+    gross, so the adds share only the room that is left, scaled by one
+    factor. Trims and closes are never touched: they only lower gross. The
+    rest of each add is re-targeted next cycle, like any clipped order.
+    """
+    kept = {ticker: abs(position.shares) for ticker, position in positions.items()}
+    added: dict[str, int] = {}
+    for order in orders:
+        current = positions[order.ticker].shares if order.ticker in positions else 0
+        after = current + (order.quantity if order.side == "buy" else -order.quantity)
+        # What survives of the old position; a flip closes all of it first.
+        kept[order.ticker] = min(abs(current), abs(after)) if current * after > 0 else 0
+        added[order.ticker] = abs(after) - kept[order.ticker]
+
+    room = max(0.0, max_gross * equity - sum(shares * marks[t] for t, shares in kept.items()))
+    wanted = sum(shares * marks[t] for t, shares in added.items())
+    if wanted <= room:
+        return orders
+
+    fitted: list[Order] = []
+    for order in orders:
+        add = added[order.ticker]
+        quantity = order.quantity - add + int(add * room / wanted)
+        if quantity > 0:
+            fitted.append(order.model_copy(update={"quantity": quantity}))
+    return fitted
