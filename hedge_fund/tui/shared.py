@@ -96,11 +96,14 @@ def strategy_description(strategy: StrategySpec) -> str:
 
 
 def valid_date(text: str):
+    text = text.strip()
     try:
-        _date.fromisoformat(text.strip())
-        return True
+        # The backtest form compares the two dates as strings.
+        if _date.fromisoformat(text).isoformat() == text:
+            return True
     except ValueError:
-        return "Use YYYY-MM-DD."
+        pass
+    return "Use YYYY-MM-DD."
 
 
 def fund_label(spec: FundSpec) -> str:
